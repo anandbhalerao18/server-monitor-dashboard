@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NexusGuard Server Dashboard</title>
+
+  <!-- Libraries -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&family=Orbitron:wght@600&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-dark: #121212;
+      --text-light: #FFFFFF;
+      --accent-green: #00FF00;
+      --accent-yellow: #FFFF00;
+      --dark-gray: #1E1E1E;
+      --medium-gray: #2D2D2D;
+      --light-gray: #444444;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-light);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* Custom scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--dark-gray);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--light-gray);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--accent-green);
+    }
+
+    /* Header */
+    header {
+      padding: 25px;
+      text-align: center;
+      border-bottom: 2px solid var(--medium-gray);
+      background: var(--dark-gray);
+    }
+
+    header h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 36px;
+      color: var(--accent-green);
+      text-shadow: 0 0 15px rgba(0, 255, 0, 0.5);
+    }
+
+    /* Layout */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 25px;
+      gap: 25px;
+    }
+
+    .charts-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 25px;
+    }
+
+    @media (max-width: 1024px) {
+      .charts-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 768px) {
+      .charts-row {
+        grid-template-columns: 1fr;
+      }
+      
+      .overview {
+        grid-template-columns: 1fr !important;
+      }
+    }
+
+    .panel {
+      background: var(--dark-gray);
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 0 15px rgba(0, 0, 0, 0.3);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      border: 1px solid var(--medium-gray);
+    }
+    .panel:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 0 25px var(--accent-yellow);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      font-size: 18px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      color: var(--accent-yellow);
+    }
+
+    .panel-title svg { width: 22px; height: 22px; margin-right: 8px; }
+
+    .chart-container {
+      flex: 1;
+      min-height: 220px;
+    }
+
+    .metric-value {
+      margin-top: 15px;
+      display: flex;
+      justify-content: space-between;
+      background: var(--bg-dark);
+      padding: 12px 15px;
+      border-radius: 8px;
+      font-family: 'Orbitron', sans-serif;
+      border: 1px solid var(--medium-gray);
+    }
+
+    .value { font-size: 20px; font-weight: 800; color: var(--accent-green); }
+    .unit { font-size: 13px; color: var(--light-gray); }
+    .trend { font-size: 22px; color: var(--accent-yellow); }
+
+    /* Overview section */
+    .overview {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 25px;
+    }
+
+    .overview h3 {
+      font-size: 18px;
+      color: var(--accent-yellow);
+      margin-bottom: 10px;
+      font-family: 'Orbitron', sans-serif;
+    }
+
+    .stat-item { margin-bottom: 10px; }
+    .stat-value { font-size: 18px; font-weight: bold; color: var(--accent-green); font-family: 'Orbitron', sans-serif; }
+    .stat-details { font-size: 12px; color: var(--light-gray); }
+
+    /* Alerts */
+    .alerts {
+      max-height: 200px;
+      overflow-y: auto;
+      background: var(--bg-dark);
+      border-radius: 8px;
+      padding: 12px;
+      border: 1px solid var(--medium-gray);
+    }
+
+    .alert {
+      font-size: 14px;
+      margin-bottom: 8px;
+      padding: 8px 12px;
+      border-left: 4px solid;
+      border-radius: 6px;
+    }
+    .CPU { border-color: var(--accent-yellow); background: rgba(255, 255, 0, 0.15); }
+    .Memory { border-color: var(--accent-green); background: rgba(0, 255, 0, 0.15); }
+    .Disk { border-color: var(--light-gray); background: rgba(68, 68, 68, 0.15); }
+
+    /* Connection status */
+    .connection-status {
+      position: fixed;
+      bottom: 70px;
+      right: 20px;
+      padding: 8px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      z-index: 100;
+      background: var(--dark-gray);
+      border: 1px solid var(--medium-gray);
+    }
+    
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    
+    .connected {
+      background-color: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+    
+    .disconnected {
+      background-color: #ff3333;
+      box-shadow: 0 0 8px #ff3333;
+    }
+
+    /* Footer */
+    footer {
+      padding: 15px;
+      text-align: center;
+      font-size: 14px;
+      background: var(--dark-gray);
+      color: var(--light-gray);
+      border-top: 1px solid var(--medium-gray);
+      position: relative;
+    }
+    footer span { color: var(--accent-green); font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🛡️ NexusGuard Server Dashboard</h1>
+  </header>
+
+  <main>
+    <!-- Charts -->
+    <div class="charts-row">
+      <div class="panel">
+        <div class="panel-title"><i data-lucide="cpu"></i> CPU</div>
+        <div class="chart-container"><canvas id="cpuChart"></canvas></div>
+        <div class="metric-value">
+          <div><div class="value" id="cpuValue">0%</div><div class="unit">Utilization</div></div>
+          <div class="trend" id="cpuTrend">→</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><i data-lucide="database"></i> Memory</div>
+        <div class="chart-container"><canvas id="memChart"></canvas></div>
+        <div class="metric-value">
+          <div><div class="value" id="memValue">0%</div><div class="unit">RAM Usage</div></div>
+          <div class="trend" id="memTrend">→</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><i data-lucide="hard-drive"></i> Disk</div>
+        <div class="chart-container"><canvas id="diskChart"></canvas></div>
+        <div class="metric-value">
+          <div><div class="value" id="diskValue">0%</div><div class="unit">Storage</div></div>
+          <div class="trend" id="diskTrend">→</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overview & Alerts -->
+    <div class="panel">
+      <div class="overview">
+        <div>
+          <h3>CPU Details</h3>
+          <div class="stat-item"><div class="stat-value" id="cpuCores">-</div><div class="stat-details">Cores</div></div>
+          <div class="stat-item"><div class="stat-value" id="cpuSpeed">-</div><div class="stat-details">Clock Speed</div></div>
+          <div class="stat-item"><div class="stat-value" id="cpuProcesses">-</div><div class="stat-details">Processes</div></div>
+        </div>
+        <div>
+          <h3>Memory Details</h3>
+          <div class="stat-item"><div class="stat-value" id="memTotal">-</div><div class="stat-details">Total</div></div>
+          <div class="stat-item"><div class="stat-value" id="memUsed">-</div><div class="stat-details">Used</div></div>
+          <div class="stat-item"><div class="stat-value" id="memFree">-</div><div class="stat-details">Free</div></div>
+        </div>
+        <div>
+          <h3>Disk Details</h3>
+          <div class="stat-item"><div class="stat-value" id="diskTotal">-</div><div class="stat-details">Total</div></div>
+          <div class="stat-item"><div class="stat-value" id="diskUsed">-</div><div class="stat-details">Used</div></div>
+          <div class="stat-item"><div class="stat-value" id="diskFree">-</div><div class="stat-details">Free</div></div>
+        </div>
+      </div>
+
+      <h3 style="margin-top:20px; color:var(--accent-yellow); font-family:'Orbitron';">System Alerts</h3>
+      <div class="alerts" id="log"></div>
+    </div>
+  </main>
+
+  <div id="connectionStatus" class="connection-status" style="display: none;">
+    <span class="status-dot"></span>
+    <span id="statusText">Connecting...</span>
+  </div>
+
+  <footer>
+    © 2025 NexusGuard • Created with ❤️ by <span>Anand Bhalerao</span>
+  </footer>
+
+  <script>
+    // Initialize icons
+    lucide.createIcons();
+    
+    // Connect to server
+    const socket = io();
+    const statusElement = document.getElementById('connectionStatus');
+    const statusDot = document.querySelector('.status-dot');
+    const statusText = document.getElementById('statusText');
+    
+    // Connection status handling
+    socket.on('connect', () => {
+      statusElement.style.display = 'flex';
+      statusDot.className = 'status-dot connected';
+      statusText.textContent = 'Connected to server';
+      
+      // Hide status after 3 seconds
+      setTimeout(() => {
+        statusElement.style.display = 'none';
+      }, 3000);
+    });
+    
+    socket.on('disconnect', () => {
+      statusElement.style.display = 'flex';
+      statusDot.className = 'status-dot disconnected';
+      statusText.textContent = 'Disconnected from server';
+    });
+    
+    socket.on('connect_error', () => {
+      statusElement.style.display = 'flex';
+      statusDot.className = 'status-dot disconnected';
+      statusText.textContent = 'Connection error';
+    });
+
+    // Chart creation function
+    function createChart(ctx, color) {
+      return new Chart(ctx, {
+        type: "line",
+        data: { 
+          labels: [], 
+          datasets: [{ 
+            data: [], 
+            borderColor: color, 
+            backgroundColor: color + "33", 
+            tension: 0.4, 
+            borderWidth: 2, 
+            pointRadius: 0,
+            fill: true
+          }] 
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#1E1E1E",
+              titleColor: "#fff",
+              bodyColor: color,
+              bodyFont: { weight: "bold" },
+              callbacks: {
+                label: (ctx) => ` ${ctx.raw.toFixed(2)}%`
+              }
+            }
+          },
+          scales: { 
+            x: { 
+              ticks: { color: "#666", maxTicksLimit: 6 },
+              grid: { color: "rgba(255,255,255,0.05)" } 
+            },
+            y: { 
+              beginAtZero: true,
+              max: 100, 
+              ticks: { color: "#666" }, 
+              grid: { color: "rgba(255,255,255,0.05)" } 
+            }
+          },
+          animation: {
+            duration: 300
+          }
+        }
+      });
+    }
+
+    // Initialize charts
+    const cpuChart = createChart(document.getElementById("cpuChart"), "#00FF00");
+    const memChart = createChart(document.getElementById("memChart"), "#FFFF00");
+    const diskChart = createChart(document.getElementById("diskChart"), "#444444");
+
+    // Update chart with new data
+    function updateChart(chart, value, id, trendId) {
+      const labels = chart.data.labels;
+      if (labels.length > 20) { 
+        labels.shift(); 
+        chart.data.datasets[0].data.shift(); 
+      }
+      
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString();
+      labels.push(timeStr);
+      chart.data.datasets[0].data.push(value);
+      chart.update('none');
+      
+      document.getElementById(id).textContent = value.toFixed(1) + "%";
+      
+      // Update trend indicator
+      const dataPoints = chart.data.datasets[0].data;
+      if (dataPoints.length > 1) {
+        const prev = dataPoints[dataPoints.length - 2];
+        const t = document.getElementById(trendId);
+        if (value > prev) t.textContent = "↑";
+        else if (value < prev) t.textContent = "↓";
+        else t.textContent = "→";
+      }
+    }
+
+    // System information (will be updated from server)
+    let systemInfo = {
+      cpuCores: '-',
+      cpuSpeed: '-',
+      cpuProcesses: '-',
+      memTotal: '-',
+      memUsed: '-',
+      memFree: '-',
+      diskTotal: '-',
+      diskUsed: '-',
+      diskFree: '-'
+    };
+
+    // Update UI with system information
+    function updateSystemInfo() {
+      document.getElementById("cpuCores").textContent = systemInfo.cpuCores;
+      document.getElementById("cpuSpeed").textContent = systemInfo.cpuSpeed;
+      document.getElementById("cpuProcesses").textContent = systemInfo.cpuProcesses;
+      document.getElementById("memTotal").textContent = systemInfo.memTotal;
+      document.getElementById("memUsed").textContent = systemInfo.memUsed;
+      document.getElementById("memFree").textContent = systemInfo.memFree;
+      document.getElementById("diskTotal").textContent = systemInfo.diskTotal;
+      document.getElementById("diskUsed").textContent = systemInfo.diskUsed;
+      document.getElementById("diskFree").textContent = systemInfo.diskFree;
+    }
+
+    // Add alert to the log
+    function addAlert(type, message) {
+      const log = document.getElementById("log");
+      const div = document.createElement("div");
+      div.className = "alert " + type;
+      
+      const time = new Date().toLocaleTimeString();
+      div.innerHTML = `<strong>${type} Alert:</strong> ${message} <br><span style="font-size:11px">${time}</span>`;
+      
+      log.prepend(div);
+      
+      // Remove oldest alert if more than 6
+      if (log.children.length > 6) {
+        log.removeChild(log.lastChild);
+      }
+      
+      // Show notification
+      if (Notification.permission === 'granted') {
+        new Notification(`Server ${type} Alert`, {
+          body: message,
+          icon: '/favicon.ico'
+        });
+      }
+    }
+
+    // Request notification permission
+    if ('Notification' in window) {
+      Notification.requestPermission();
+    }
+
+    // Listen for stats from server
+    socket.on('stats', (data) => {
+      updateChart(cpuChart, parseFloat(data.cpu), "cpuValue", "cpuTrend");
+      updateChart(memChart, parseFloat(data.mem), "memValue", "memTrend");
+      updateChart(diskChart, parseFloat(data.disk), "diskValue", "diskTrend");
+    });
+
+    // Listen for alerts from server
+    socket.on('alert', (data) => {
+      addAlert(data.type, data.message);
+    });
+
+    // Initial system info update
+    updateSystemInfo();
+
+    // Request system info from server
+    socket.emit('getSystemInfo');
+    
+    // Listen for system info response
+    socket.on('systemInfo', (data) => {
+      systemInfo = data;
+      updateSystemInfo();
+    });
+
+    // Handle window resize for chart responsiveness
+    window.addEventListener('resize', function() {
+      cpuChart.resize();
+      memChart.resize();
+      diskChart.resize();
+    });
+
+    // Simulate receiving system info (for demo purposes)
+    // In a real implementation, this would come from the server
+    setTimeout(() => {
+      socket.emit('systemInfo', {
+        cpuCores: 8,
+        cpuSpeed: '3.6 GHz',
+        cpuProcesses: 127,
+        memTotal: '16 GB',
+        memUsed: '9.2 GB',
+        memFree: '6.8 GB',
+        diskTotal: '512 GB',
+        diskUsed: '287 GB',
+        diskFree: '225 GB'
+      });
+    }, 1000);
+
+    // Simulate receiving alerts (for demo purposes)
+    setTimeout(() => {
+      socket.emit('alert', { type: 'CPU', message: 'High CPU Usage: 85.2%' });
+    }, 3000);
+
+    setTimeout(() => {
+      socket.emit('alert', { type: 'Memory', message: 'High Memory Usage: 82.7%' });
+    }, 8000);
+  </script>
+</body>
+</html>
